@@ -5,6 +5,7 @@ import { Card, H, Sub, Btn, Field, WeightChart, CalorieBars } from '../component
 import { C } from '../theme';
 import { todayKey, addDays, keyToDate, sumEntries, movingAverage, weightSlope, calibrate, streak } from '../nutrition';
 import { KScroll, Input } from '../components/keyboard';
+import { planStatus, whatIf } from '../plan';
 
 export default function ProgressScreen({ targets }) {
   const store = useStore();
@@ -21,7 +22,7 @@ export default function ProgressScreen({ targets }) {
   const slope14 = weightSlope(weights.filter((w) => w.date >= addDays(today, -14)));
   const perWeek = slope14 == null ? null : slope14 * 7;
   const goal = store.profile.goalWeight;
-  const cal = useMemo(() => calibrate(store.logs, weights), [store.logs, weights]);
+  const cal = useMemo(() => calibrate(store.logs, weights, todayKey(), 21, store.dayStatus || {}), [store.logs, weights, store.dayStatus]);
 
   const week = [];
   for (let i = 6; i >= 0; i--) {
@@ -95,6 +96,8 @@ export default function ProgressScreen({ targets }) {
           Average {avgKcal} kcal on logged days · target hit {hitDays}/7 days · streak {streak(store.logs)} days
         </Sub>
       </Card>
+
+      <PlanCard targets={targets} />
 
       <Card style={{ borderColor: cal.ready ? C.accent : C.border }}>
         <H>Accuracy calibration</H>
@@ -253,6 +256,44 @@ function Measurements() {
           ) : null}
         </View>
       ) : null}
+    </Card>
+  );
+}
+
+function PlanCard({ targets }) {
+  const store = useStore();
+  const [open, setOpen] = useState(null);
+  const plan = useMemo(() => planStatus(store, targets.kcal), [store.logs, store.dayStatus, store.skippedMeals, store.workouts, store.settings, targets.kcal]);
+  const scenarios = whatIf(store, targets.kcal);
+  return (
+    <Card>
+      <H>Plan balance</H>
+      {plan.daysBehind > 0.2 ? (
+        <Text style={{ color: C.carbs, fontSize: 16, fontWeight: '700' }}>
+          {plan.daysBehind} day{plan.daysBehind === 1 ? '' : 's'} behind plan
+        </Text>
+      ) : plan.daysAhead > 0.2 ? (
+        <Text style={{ color: C.accent, fontSize: 16, fontWeight: '700' }}>{plan.daysAhead} days ahead of plan</Text>
+      ) : (
+        <Text style={{ color: C.accent, fontSize: 16, fontWeight: '700' }}>Right on plan 👍</Text>
+      )}
+      <Sub style={{ marginTop: 4 }}>
+        Last 7 days: {plan.weekNet >= 0 ? `+${plan.weekNet}` : plan.weekNet} kcal vs target
+        {plan.debt > 0 && plan.catchUp.on ? ` · catch-up today +${plan.extraToday}` : ''}. Missed calories you never make up push your goal date back.
+      </Sub>
+
+      <Text style={{ color: C.text, fontWeight: '700', marginTop: 14, marginBottom: 6 }}>What happens if I skip…</Text>
+      {scenarios.map((x, i) => (
+        <TouchableOpacity key={x.title} onPress={() => setOpen(open === i ? null : i)} style={{ paddingVertical: 8, borderTopWidth: 1, borderTopColor: C.border }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <Text style={{ color: C.text }}>{x.title}</Text>
+            <Text style={{ color: C.danger }}>
+              −{x.kcal} kcal · {x.cost.days} d {open === i ? '▾' : '▸'}
+            </Text>
+          </View>
+          {open === i ? <Text style={{ color: C.sub, marginTop: 6, lineHeight: 19 }}>{x.body}</Text> : null}
+        </TouchableOpacity>
+      ))}
     </Card>
   );
 }

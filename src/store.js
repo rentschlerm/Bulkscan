@@ -22,6 +22,7 @@ export const DEFAULT_SETTINGS = {
     nudge: { on: true, time: '20:30' },
   },
   workout: DEFAULT_WORKOUT_SETTINGS,
+  catchUp: { on: true, cap: 500, spread: 3 },
 };
 
 const EMPTY = {
@@ -34,6 +35,8 @@ const EMPTY = {
   routines: [], // custom workouts
   measurements: [], // {date, arm, chest, waist, thigh}
   activeSession: null,
+  dayStatus: {}, // date -> 'fasted' | 'forgot' | 'confirmed'
+  skippedMeals: {}, // date -> ['Breakfast', ...]
 };
 
 const Ctx = createContext(null);
@@ -58,6 +61,7 @@ export function StoreProvider({ children }) {
               ...(parsed.settings || {}),
               reminders: { ...DEFAULT_SETTINGS.reminders, ...(parsed.settings?.reminders || {}) },
               workout: { ...DEFAULT_WORKOUT_SETTINGS, ...(parsed.settings?.workout || {}) },
+              catchUp: { ...DEFAULT_SETTINGS.catchUp, ...(parsed.settings?.catchUp || {}) },
             },
           });
         }
@@ -124,6 +128,19 @@ export function StoreProvider({ children }) {
       update((d) => ({
         measurements: [...d.measurements.filter((x) => x.date !== m.date), m].sort((a, b) => (a.date < b.date ? -1 : 1)),
       })),
+    setDayStatus: (key, status) =>
+      update((d) => {
+        const next = { ...d.dayStatus };
+        if (status) next[key] = status;
+        else delete next[key];
+        return { dayStatus: next };
+      }),
+    toggleSkipped: (key, meal) =>
+      update((d) => {
+        const cur = d.skippedMeals[key] || [];
+        const list = cur.includes(meal) ? cur.filter((m) => m !== meal) : [...cur, meal];
+        return { skippedMeals: { ...d.skippedMeals, [key]: list } };
+      }),
     exportJson: () => JSON.stringify(data),
     importJson: (text) => {
       const parsed = JSON.parse(text);

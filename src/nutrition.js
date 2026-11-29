@@ -128,14 +128,21 @@ export function movingAverage(weights, days = 7) {
  * maintenance in "your logging units". Any consistent over/under-estimate in the
  * photos cancels out, so the target you hit in the app produces the real gain.
  */
-export function calibrate(logs, weights, endKey = todayKey(), windowDays = 21) {
+export function calibrate(logs, weights, endKey = todayKey(), windowDays = 21, dayStatus = {}) {
   const startKey = addDays(endKey, -(windowDays - 1));
   const loggedDays = [];
   for (let k = startKey; k <= endKey; k = addDays(k, 1)) {
+    const st = dayStatus[k];
+    if (st === 'forgot') continue; // you told us the log is incomplete
+    if (st === 'fasted') {
+      loggedDays.push(0); // a real no-eat day counts as zero, not as missing
+      continue;
+    }
     const entries = logs[k];
     if (entries && entries.length) {
       const kcal = sumEntries(entries).kcal;
-      if (kcal > 600) loggedDays.push(kcal); // ignore days that were clearly half-logged
+      // ignore days that were clearly half-logged, unless you confirmed them
+      if (kcal > 600 || st === 'confirmed') loggedDays.push(kcal);
     }
   }
   const w = weights.filter((x) => x.date >= startKey && x.date <= endKey);

@@ -89,6 +89,30 @@ export default function SettingsScreen({ targets }) {
       </Card>
 
       <Card>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Text style={{ color: C.text, flex: 1, fontWeight: '700', fontSize: 16 }}>Make up for missed meals</Text>
+          <Switch
+            value={store.settings.catchUp?.on !== false}
+            onValueChange={(on) => store.setSettings({ catchUp: { ...store.settings.catchUp, on } })}
+            trackColor={{ true: C.accent }}
+          />
+        </View>
+        <Sub style={{ marginVertical: 6 }}>
+          Calories you miss (skipped meals, no-eat days) get spread over your next 3 days so your weekly total stays on track. Most extra per day:
+        </Sub>
+        <View style={{ flexDirection: 'row' }}>
+          {[300, 500, 700].map((c) => (
+            <Chip
+              key={c}
+              label={`+${c}`}
+              active={(store.settings.catchUp?.cap || 500) === c}
+              onPress={() => store.setSettings({ catchUp: { ...store.settings.catchUp, cap: c } })}
+            />
+          ))}
+        </View>
+      </Card>
+
+      <Card>
         <H>AI photo scanning</H>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           {Object.entries(PROVIDERS).map(([id, p]) => (

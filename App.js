@@ -12,7 +12,7 @@ import ProgressScreen from './src/screens/Progress';
 import SettingsScreen from './src/screens/Settings';
 import SetupScreen from './src/screens/Setup';
 import WorkoutScreen from './src/screens/Workout';
-import { burnedOn } from './src/workout';
+import { effectiveTarget } from './src/plan';
 import { RootKeyboardAvoider, useKeyboardVisible } from './src/components/keyboard';
 
 const TABS = [
@@ -35,17 +35,17 @@ function Shell() {
     [store.profile, store.weights, store.settings]
   );
   const todayKcal = sumEntries(store.logs[todayKey()]).kcal;
-  const todayBurn = store.settings.workout?.addBurn ? burnedOn(store.workouts, todayKey()) : 0;
+  const todayTarget = targets ? effectiveTarget(store, targets).kcal : 0; // incl. workout burn + catch-up
 
   // Keep reminders (incl. the personalised evening nudge) in sync.
   useEffect(() => {
     if (!targets) return;
     const t = setTimeout(
-      () => scheduleAll(store.settings.reminders, targets.kcal + todayBurn - todayKcal, store.settings.workout),
+      () => scheduleAll(store.settings.reminders, todayTarget - todayKcal, store.settings.workout),
       1500
     );
     return () => clearTimeout(t);
-  }, [targets?.kcal, todayKcal, todayBurn, store.settings.reminders, store.settings.workout]);
+  }, [todayTarget, todayKcal, store.settings.reminders, store.settings.workout]);
 
   if (!store.ready) {
     return (

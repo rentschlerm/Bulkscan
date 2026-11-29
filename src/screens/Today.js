@@ -6,6 +6,7 @@ import { C, MEALS, guessMeal } from '../theme';
 import { sumEntries, todayKey, addDays, keyToDate, macrosFromPer100, streak } from '../nutrition';
 import { BOOSTERS, foodById } from '../foods';
 import { burnedOn } from '../workout';
+import { planStatus, consequence, MEAL_SHARE, dayInfo } from '../plan';
 import { KScroll, Input, KeyboardSafe } from '../components/keyboard';
 
 function dateLabel(key) {
@@ -20,7 +21,14 @@ export default function TodayScreen({ date, setDate, targets: baseTargets, openA
   const ws = store.settings.workout || {};
   const burned = burnedOn(store.workouts || [], date);
   const workedOut = (store.workouts || []).some((w) => w.date === date);
-  const targets = ws.addBurn && burned ? { ...baseTargets, kcal: baseTargets.kcal + burned, carbs: baseTargets.carbs + Math.round(burned / 4) } : baseTargets;
+  const plan = useMemo(() => planStatus(store, baseTargets.kcal), [store.logs, store.dayStatus, store.skippedMeals, store.workouts, store.settings, baseTargets.kcal]);
+  const isToday = date === todayKey();
+  const extra = isToday ? plan.extraToday : 0;
+  const bump = (ws.addBurn ? burned : 0) + extra;
+  const targets = bump ? { ...baseTargets, kcal: baseTargets.kcal + bump, carbs: baseTargets.carbs + Math.round(bump / 4) } : baseTargets;
+  const skipped = (store.skippedMeals || {})[date] || [];
+  const status = (store.dayStatus || {})[date];
+  const isPast = date < todayKey();
   const isWorkoutDay = ws.setupDone && (ws.days || []).includes(keyToDate(date).getDay());
   const entries = store.logs[date] || [];
   const total = sumEntries(entries);
@@ -67,6 +75,34 @@ export default function TodayScreen({ date, setDate, targets: baseTargets, openA
     setEdit(null);
   };
 
+  const toggleSkip = (meal) => {
+    const was = skipped.includes(meal);
+    store.toggleSkipped(date, meal);
+    if (was) return;
+    const c = consequence(baseTargets.kcal * MEAL_SHARE[meal], store);
+    Alert.alert(
+      `${meal} skipped`,
+      `That's about −${c.kcal} kcal → ${c.grams} g of gain you won't get (~${c.days} day of progress) unless you make it up.\n\n` +
+        (plan.catchUp.on
+          ? `Catch-up is on: it gets added to your next days (max +${plan.catchUp.cap}/day, about ${c.catchDays} day${c.catchDays > 1 ? 's' : ''}).`
+          : 'Catch-up is off (Settings), so this is simply lost.') +
+        (meal === 'Breakfast' ? '\n\nTip: a gainer shake or pandesal + peanut butter takes 2 minutes.' : '')
+    );
+  };
+
+  const markFasted = () => {
+    const c = consequence(baseTargets.kcal, store);
+    Alert.alert(
+      'Mark as a day without eating?',
+      `−${c.kcal} kcal: about ${c.grams} g of gain and ~${c.days} days of progress.\n\nThe scale may drop 0.5–1.5 kg tomorrow — mostly water and stored carbs, not real loss. It comes back after 1–2 days of normal eating.` +
+        (plan.catchUp.on ? `\n\nCatch-up will spread it over ~${c.catchDays} days (max +${plan.catchUp.cap}/day).` : ''),
+      [
+        { text: 'Cancel' },
+        { text: 'Yes, I didn\u2019t eat', style: 'destructive', onPress: () => store.setDayStatus(date, 'fasted') },
+      ]
+    );
+  };
+
   const st = streak(store.logs);
   const suggestions = BOOSTERS.map((b) => {
     const f = foodById(b.id);
@@ -95,8 +131,23 @@ export default function TodayScreen({ date, setDate, targets: baseTargets, openA
         </TouchableOpacity>
       </View>
 
+      {isToday && plan.pending.length ? <PendingCheck d={plan.pending[0]} store={store} setDate={setDate} /> : null}
+
+      {status === 'fasted' ? (
+        <Card style={{ borderColor: C.danger }}>
+          <H>No eating marked for this day</H>
+          <Sub>Counted as 0 kcal in your plan.</Sub>
+          <Btn small kind="secondary" title="Undo" style={{ marginTop: 8 }} onPress={() => store.setDayStatus(date, null)} />
+        </Card>
+      ) : null}
+
       <Card style={{ alignItems: 'center' }}>
         <Ring value={total.kcal} target={targets.kcal} />
+        {extra > 0 ? (
+          <Text style={{ color: C.carbs, fontSize: 12, marginTop: 6, textAlign: 'center' }}>
+            Includes +{extra} catch-up · {plan.debt} kcal missed in the last 7 days
+          </Text>
+        ) : null}
         {workedOut ? (
           <Text style={{ color: C.protein, fontSize: 12, marginTop: 6 }}>
             🏋 Trained today · ~{burned} kcal burned{ws.addBurn ? ' (added to target)' : ''}
@@ -145,11 +196,26 @@ export default function TodayScreen({ date, setDate, targets: baseTargets, openA
         const mk = sumEntries(list).kcal;
         return (
           <Card key={meal}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
               <H style={{ marginBottom: 4 }}>{meal}</H>
-              <Text style={{ color: C.sub }}>{mk} kcal</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                {list.length === 0 && status !== 'fasted' ? (
+                  <TouchableOpacity onPress={() => toggleSkip(meal)} style={{ marginRight: 10 }}>
+                    <Text style={{ color: skipped.includes(meal) ? C.danger : C.sub, fontSize: 13 }}>
+                      {skipped.includes(meal) ? 'Undo skip' : 'Skipped it?'}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+                <Text style={{ color: C.sub }}>{mk} kcal</Text>
+              </View>
             </View>
-            {list.length === 0 ? <Sub>Nothing logged.</Sub> : null}
+            {list.length === 0 && skipped.includes(meal) ? (
+              <Text style={{ color: C.danger, fontSize: 13 }}>
+                Skipped · about −{Math.round(baseTargets.kcal * MEAL_SHARE[meal])} kcal{plan.catchUp.on ? ' (added to catch-up)' : ''}
+              </Text>
+            ) : list.length === 0 ? (
+              <Sub>Nothing logged.</Sub>
+            ) : null}
             {list.map((e) => (
               <TouchableOpacity
                 key={e.id}
@@ -169,6 +235,10 @@ export default function TodayScreen({ date, setDate, targets: baseTargets, openA
           </Card>
         );
       })}
+
+      {entries.length === 0 && status !== 'fasted' && (isPast || isToday) ? (
+        <Btn kind="secondary" title={isToday ? "I'm not eating today" : "I didn't eat this day"} onPress={markFasted} style={{ marginBottom: 12 }} />
+      ) : null}
 
       {recents.length ? (
         <Card>
@@ -236,5 +306,26 @@ export default function TodayScreen({ date, setDate, targets: baseTargets, openA
         </KeyboardSafe>
       </Modal>
     </KScroll>
+  );
+}
+
+function PendingCheck({ d, store, setDate }) {
+  const label = d.key === addDays(todayKey(), -1) ? 'Yesterday' : keyToDate(d.key).toDateString().slice(0, 10);
+  const empty = d.kind === 'empty';
+  return (
+    <Card style={{ borderColor: C.carbs }}>
+      <H>{label}: {empty ? 'nothing logged' : `only ${d.eaten} of ${d.target} kcal logged`}</H>
+      <Sub style={{ marginBottom: 8 }}>
+        So the catch-up is right, tell us what happened. Missed meals get added to the next days; forgotten logs are ignored.
+      </Sub>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+        <Chip
+          label={empty ? "I didn't eat" : "That's all I ate"}
+          onPress={() => store.setDayStatus(d.key, empty ? 'fasted' : 'confirmed')}
+        />
+        <Chip label="I forgot to log" onPress={() => store.setDayStatus(d.key, 'forgot')} />
+        <Chip label="Log it now" onPress={() => setDate(d.key)} />
+      </View>
+    </Card>
   );
 }

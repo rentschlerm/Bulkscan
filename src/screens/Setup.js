@@ -19,7 +19,7 @@ export default function SetupScreen() {
         <ProfileForm
           saveLabel="Start gaining"
           onSave={(p) => {
-            store.setProfile(p);
+            store.setProfile({ ...p, startDate: todayKey() });
             store.addWeight(todayKey(), p.weightKg);
           }}
         />
